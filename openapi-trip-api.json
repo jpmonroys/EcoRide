@@ -1,0 +1,166 @@
+﻿{
+    "openapi":  "3.1.1",
+    "info":  {
+                 "title":  "EcoRide.Api | v1",
+                 "version":  "1.0.0"
+             },
+    "servers":  [
+                    {
+                        "url":  "https://localhost:7079/"
+                    }
+                ],
+    "paths":  {
+                  "/trips/start":  {
+                                       "post":  {
+                                                    "tags":  [
+                                                                 "Trips"
+                                                             ],
+                                                    "operationId":  "StartTrip",
+                                                    "requestBody":  {
+                                                                        "content":  {
+                                                                                        "application/json":  {
+                                                                                                                 "schema":  {
+                                                                                                                                "$ref":  "#/components/schemas/StartTripCommand"
+                                                                                                                            }
+                                                                                                             }
+                                                                                    },
+                                                                        "required":  true
+                                                                    },
+                                                    "responses":  {
+                                                                      "200":  {
+                                                                                  "description":  "OK"
+                                                                              }
+                                                                  }
+                                                }
+                                   },
+                  "/trips/history":  {
+                                         "get":  {
+                                                     "tags":  [
+                                                                  "Trips"
+                                                              ],
+                                                     "operationId":  "GetTripHistory",
+                                                     "parameters":  [
+                                                                        {
+                                                                            "name":  "vehicleId",
+                                                                            "in":  "query",
+                                                                            "schema":  {
+                                                                                           "type":  "string"
+                                                                                       }
+                                                                        }
+                                                                    ],
+                                                     "responses":  {
+                                                                       "200":  {
+                                                                                   "description":  "OK"
+                                                                               }
+                                                                   }
+                                                 }
+                                     },
+                  "/trips/{tripId}/finish":  {
+                                                 "post":  {
+                                                              "tags":  [
+                                                                           "Trips"
+                                                                       ],
+                                                              "operationId":  "FinishTrip",
+                                                              "parameters":  [
+                                                                                 {
+                                                                                     "name":  "tripId",
+                                                                                     "in":  "path",
+                                                                                     "required":  true,
+                                                                                     "schema":  {
+                                                                                                    "type":  "string",
+                                                                                                    "format":  "uuid"
+                                                                                                }
+                                                                                 }
+                                                                             ],
+                                                              "requestBody":  {
+                                                                                  "content":  {
+                                                                                                  "application/json":  {
+                                                                                                                           "schema":  {
+                                                                                                                                          "$ref":  "#/components/schemas/LocationRequest"
+                                                                                                                                      }
+                                                                                                                       }
+                                                                                              },
+                                                                                  "required":  true
+                                                                              },
+                                                              "responses":  {
+                                                                                "200":  {
+                                                                                            "description":  "OK"
+                                                                                        }
+                                                                            }
+                                                          }
+                                             }
+              },
+    "components":  {
+                       "schemas":  {
+                                       "LocationRequest":  {
+                                                               "required":  [
+                                                                                "latitude",
+                                                                                "longitude",
+                                                                                "batteryPercentage"
+                                                                            ],
+                                                               "type":  "object",
+                                                               "properties":  {
+                                                                                  "latitude":  {
+                                                                                                   "pattern":  "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+                                                                                                   "type":  [
+                                                                                                                "number",
+                                                                                                                "string"
+                                                                                                            ],
+                                                                                                   "format":  "double"
+                                                                                               },
+                                                                                  "longitude":  {
+                                                                                                    "pattern":  "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+                                                                                                    "type":  [
+                                                                                                                 "number",
+                                                                                                                 "string"
+                                                                                                             ],
+                                                                                                    "format":  "double"
+                                                                                                },
+                                                                                  "batteryPercentage":  {
+                                                                                                            "pattern":  "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+                                                                                                            "type":  [
+                                                                                                                         "null",
+                                                                                                                         "number",
+                                                                                                                         "string"
+                                                                                                                     ],
+                                                                                                            "format":  "double"
+                                                                                                        }
+                                                                              }
+                                                           },
+                                       "StartTripCommand":  {
+                                                                "required":  [
+                                                                                 "vehicleId",
+                                                                                 "latitude",
+                                                                                 "longitude"
+                                                                             ],
+                                                                "type":  "object",
+                                                                "properties":  {
+                                                                                   "vehicleId":  {
+                                                                                                     "type":  "string"
+                                                                                                 },
+                                                                                   "latitude":  {
+                                                                                                    "pattern":  "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+                                                                                                    "type":  [
+                                                                                                                 "number",
+                                                                                                                 "string"
+                                                                                                             ],
+                                                                                                    "format":  "double"
+                                                                                                },
+                                                                                   "longitude":  {
+                                                                                                     "pattern":  "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+                                                                                                     "type":  [
+                                                                                                                  "number",
+                                                                                                                  "string"
+                                                                                                              ],
+                                                                                                     "format":  "double"
+                                                                                                 }
+                                                                               }
+                                                            }
+                                   }
+                   },
+    "tags":  [
+                 {
+                     "name":  "Trips"
+                 }
+             ]
+}

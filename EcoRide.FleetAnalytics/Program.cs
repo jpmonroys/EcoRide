@@ -1,5 +1,6 @@
 using EcoRide.FleetAnalytics;
 using EcoRide.FleetAnalytics.Grpc;
+using Microsoft.SemanticKernel;
 using MongoDB.Driver;
 
 namespace EcoRide.FleetAnalytics;
@@ -11,76 +12,83 @@ public class Program
         var builder = WebApplication.CreateBuilder(args);
         builder.AddServiceDefaults();
         builder.WebHost.ConfigureKestrel(options =>
-        {
-            options.ConfigureEndpointDefaults(endpoint =>
-                endpoint.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1AndHttp2);
-        });
+            options.ConfigureEndpointDefaults(endpoint => endpoint.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1AndHttp2));
 
-        builder.Services.AddGrpc(options =>
-        {
-            options.Interceptors.Add<ApiTokenInterceptor>();
-        });
+        builder.Services.AddGrpc(options => options.Interceptors.Add<ApiTokenInterceptor>());
         builder.Services.AddSingleton<ApiTokenInterceptor>();
-        builder.Services.AddSingleton<TelemetryMaintenancePlugin>();
 
-        var mongoConnection = builder.Configuration["MONGO_CONNECTION_STRING"]
+        var mongoConnection = builder.Configuration.GetConnectionString("fleet")
+            ?? builder.Configuration["MONGO_CONNECTION_STRING"]
             ?? "mongodb://localhost:27018";
-        builder.Services.AddSingleton(_ =>
+        builder.Services.AddSingleton<IMongoClient>(_ => new MongoClient(mongoConnection));
+        builder.Services.AddSingleton(sp => sp.GetRequiredService<IMongoClient>().GetDatabase("ecoride-fleet"));
+        builder.Services.AddSingleton(sp => sp.GetRequiredService<IMongoDatabase>().GetCollection<TelemetryDocument>("telemetry"));
+        builder.Services.AddSingleton(sp => sp.GetRequiredService<IMongoDatabase>().GetCollection<VehicleStatusDocument>("vehicle-status"));
+
+       var modelId = builder.Configuration["AI:ModelId"] ?? "qwen2.5:7b";
+        var ollamaEndpoint = builder.Configuration["AI:Endpoint"] ?? "http://localhost:11434";
+
+        var ollamaHttpClient = new HttpClient
         {
-            var client = new MongoClient(mongoConnection);
-            return client.GetDatabase("ecoride-fleet").GetCollection<TelemetryDocument>("telemetry");
-        });
+            BaseAddress = new Uri(ollamaEndpoint),
+            Timeout = TimeSpan.FromMinutes(5)
+        };
+
+        var kernelBuilder = Kernel.CreateBuilder();
+
+        #pragma warning disable SKEXP0070
+        kernelBuilder.AddOllamaChatCompletion(
+            modelId: modelId,
+            httpClient: ollamaHttpClient);
+        #pragma warning restore SKEXP0070
+
+        var kernel = kernelBuilder.Build();
+        kernel.Plugins.AddFromObject(new TelemetryMaintenancePlugin(), "TelemetryMaintenance");
+
+        builder.Services.AddSingleton(kernel);
+        builder.Services.AddScoped<MaintenanceDiagnosisService>();
 
         builder.Services.AddAuthorization();
         builder.Services.AddOpenApi();
-
         var app = builder.Build();
-
         app.MapDefaultEndpoints();
         if (app.Environment.IsDevelopment()) app.MapOpenApi();
-
         app.UseAuthorization();
-
         app.MapGrpcService<FleetServiceImpl>();
 
-        app.MapPost("/telemetry", async (
-            TelemetryDocument document,
-            IMongoCollection<TelemetryDocument> telemetry,
-            CancellationToken cancellationToken) =>
+        app.MapPost("/telemetry", async (TelemetryDocument document, IMongoCollection<TelemetryDocument> telemetry, CancellationToken ct) =>
         {
-            await telemetry.InsertOneAsync(document, cancellationToken: cancellationToken);
+            if (string.IsNullOrWhiteSpace(document.VehicleId)) return Results.BadRequest("VehicleId is required.");
+            if (document.BatteryPercentage is < 0 or > 100) return Results.BadRequest("BatteryPercentage must be between 0 and 100.");
+            if (!double.IsFinite(document.GForce) || document.GForce < 0) return Results.BadRequest("GForce must be a finite non-negative number.");
+            if (document.CapturedAt == default) document.CapturedAt = DateTimeOffset.UtcNow;
+            await telemetry.InsertOneAsync(document, cancellationToken: ct);
             return Results.Created($"/telemetry/{document.VehicleId}", document);
         }).WithTags("Telemetry");
 
         app.MapGet("/telemetry/{vehicleId}/diagnosis", async (
-            string vehicleId,
-            IMongoCollection<TelemetryDocument> telemetry,
-            TelemetryMaintenancePlugin maintenancePlugin) =>
+            string vehicleId, IMongoCollection<TelemetryDocument> telemetry,
+            MaintenanceDiagnosisService diagnosisService, CancellationToken ct) =>
         {
             var records = await telemetry.Find(x => x.VehicleId == vehicleId)
-                .SortByDescending(x => x.CapturedAt)
-                .Limit(20)
-                .ToListAsync();
-
+                .SortByDescending(x => x.CapturedAt).Limit(100).ToListAsync(ct);
             if (records.Count == 0) return Results.NotFound();
-
-            var minimumBattery = records.Min(x => x.BatteryPercentage);
-            var impactEvents = records.Count(x => x.GForce > 2.1);
-            var diagnosis = maintenancePlugin.Diagnose(minimumBattery, impactEvents);
-
-            return Results.Ok(new
+            try
             {
-                VehicleId = vehicleId,
-                RecordsAnalyzed = records.Count,
-                ImpactEvents = impactEvents,
-                MinimumBattery = minimumBattery,
-                Diagnosis = diagnosis,
-                Recommendation = minimumBattery < 15 || impactEvents > 0
-                    ? "Suspender uso inmediato y realizar revisión técnica."
-                    : "No requiere intervención inmediata."
-            });
+                var diagnosis = await diagnosisService.DiagnoseAsync(records, ct);
+                return Results.Ok(new { VehicleId = vehicleId, RecordsAnalyzed = records.Count, Diagnosis = diagnosis, GeneratedBy = "Semantic Kernel + LLM" });
+            }
+            catch (InvalidOperationException ex) when (ex.Message.StartsWith("AI is not configured", StringComparison.Ordinal))
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
         }).WithTags("Telemetry");
 
+        app.MapGet("/vehicles/{vehicleId}/status", async (string vehicleId, IMongoCollection<VehicleStatusDocument> statuses, CancellationToken ct) =>
+        {
+            var status = await statuses.Find(x => x.VehicleId == vehicleId).FirstOrDefaultAsync(ct);
+            return status is null ? Results.NotFound() : Results.Ok(status);
+        }).WithTags("Fleet");
         app.Run();
     }
 }

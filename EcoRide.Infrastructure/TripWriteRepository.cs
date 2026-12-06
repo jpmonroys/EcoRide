@@ -14,4 +14,7 @@ public sealed class TripWriteRepository(EcoRideDbContext db) : ITripWriteReposit
 
     public Task<Trip?> FindAsync(Guid id, CancellationToken cancellationToken = default)
         => db.Trips.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+        => db.SaveChangesAsync(cancellationToken);
 }

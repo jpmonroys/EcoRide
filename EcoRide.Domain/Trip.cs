@@ -1,14 +1,19 @@
 namespace EcoRide.Domain;
 
+/// <summary>Aggregate root for the lifecycle and invariants of a scooter trip.</summary>
 public sealed class Trip
 {
+    // EF Core uses the private constructor when materializing an aggregate.
     private Trip() { }
 
     internal Trip(Guid id, string vehicleId, Location origin)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(vehicleId);
+        ArgumentNullException.ThrowIfNull(origin);
+        if (id == Guid.Empty) throw new ArgumentException("Trip id cannot be empty.", nameof(id));
+
         Id = id;
-        VehicleId = vehicleId;
+        VehicleId = vehicleId.Trim();
         Origin = origin;
         Status = TripStatus.Draft;
         CreatedAt = DateTimeOffset.UtcNow;
@@ -25,20 +30,29 @@ public sealed class Trip
 
     public void Start()
     {
-        if (Status != TripStatus.Draft)
-            throw new InvalidOperationException("Only draft trips can be started.");
-
+        EnsureStatus(TripStatus.Draft, "Only draft trips can be started.");
         Status = TripStatus.Started;
         StartedAt = DateTimeOffset.UtcNow;
     }
 
     public void Finish(Location destination)
     {
-        if (Status != TripStatus.Started)
-            throw new InvalidOperationException("Only started trips can be finished.");
-
+        ArgumentNullException.ThrowIfNull(destination);
+        EnsureStatus(TripStatus.Started, "Only started trips can be finished.");
         Destination = destination;
         Status = TripStatus.Finished;
         FinishedAt = DateTimeOffset.UtcNow;
+    }
+
+    public void Cancel()
+    {
+        if (Status is not (TripStatus.Draft or TripStatus.Started))
+            throw new InvalidOperationException("Only draft or started trips can be cancelled.");
+        Status = TripStatus.Cancelled;
+    }
+
+    private void EnsureStatus(TripStatus expected, string message)
+    {
+        if (Status != expected) throw new InvalidOperationException(message);
     }
 }

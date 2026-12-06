@@ -6,7 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UserSecretsId>99921800-3740-4402-a2b5-a82a8d61765a</UserSecretsId>
-    <AspireCliPath>C:\Users\jpmonroy.G900603NT440\.dotnet\tools\aspire.cmd</AspireCliPath>
   </PropertyGroup>
 
   <ItemGroup>

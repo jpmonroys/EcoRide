@@ -5,23 +5,25 @@ using MongoDB.Driver;
 namespace EcoRide.FleetAnalytics;
 
 public sealed class FleetServiceImpl(
-    IMongoCollection<TelemetryDocument> telemetry,
+    IMongoCollection<VehicleStatusDocument> vehicleStatuses,
     ILogger<FleetServiceImpl> logger) : FleetService.FleetServiceBase
 {
     public override async Task<LockVehicleResponse> LockVehicle(LockVehicleRequest request, ServerCallContext context)
     {
-        var filter = Builders<TelemetryDocument>.Filter.Eq(x => x.VehicleId, request.VehicleId);
-        var update = Builders<TelemetryDocument>.Update.Set(x => x.Locked, true)
-            .Set(x => x.CapturedAt, DateTimeOffset.UtcNow);
+        if (string.IsNullOrWhiteSpace(request.VehicleId))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "VehicleId is required."));
 
-        await telemetry.UpdateManyAsync(filter, update);
-        logger.LogInformation("Received gRPC Call: /FleetService/LockVehicle");
-        logger.LogInformation("Vehicle '{VehicleId}' locked in MongoDB due to {Reason}", request.VehicleId, request.Reason);
+        var now = DateTimeOffset.UtcNow;
+        var filter = Builders<VehicleStatusDocument>.Filter.Eq(x => x.VehicleId, request.VehicleId);
+        var update = Builders<VehicleStatusDocument>.Update
+            .Set(x => x.Locked, true)
+            .Set(x => x.LockReason, request.Reason)
+            .Set(x => x.LockedAt, now);
+        await vehicleStatuses.UpdateOneAsync(filter, update,
+            new UpdateOptions<VehicleStatusDocument> { IsUpsert = true }, context.CancellationToken);
 
-        return new LockVehicleResponse
-        {
-            Locked = true,
-            Message = $"Vehicle {request.VehicleId} locked."
-        };
+        logger.LogInformation("Received gRPC call {Method}", "/ecoRide.fleet.FleetService/LockVehicle");
+        logger.LogInformation("Vehicle {VehicleId} locked in MongoDB. Reason: {Reason}", request.VehicleId, request.Reason);
+        return new LockVehicleResponse { Locked = true, Message = $"Vehicle {request.VehicleId} locked." };
     }
 }

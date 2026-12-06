@@ -11,3 +11,14 @@ appsettings.*.Local.json
 certs/*.pfx
 certs/*.pem
 certs/*.key
+
+# Local secrets and generated development certificates
+.env
+certs/*.pfx
+certs/*.key
+certs/*.pem
+certs/*.key
+certs/*.csr
+certs/*.srl
+certs/*.ext
+certs/*.cnf
